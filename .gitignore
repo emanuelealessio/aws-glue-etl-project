@@ -1,0 +1,25 @@
+# Terraform
+.terraform/
+terraform.tfstate
+terraform.tfstate.backup
+terraform.tfstate.d/
+*.tfvars
+*.tfvars.json
+
+# Chiavi e certificati
+*.pem
+*.key
+instances/
+
+# AWS CLI distribution
+aws/
+
+# Dataset
+datasets.tar.gz
+*.tar.gz
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/

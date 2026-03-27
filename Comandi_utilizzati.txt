@@ -1,0 +1,524 @@
+sudo apt-get update
+
+
+#Scaricare e installare AWS CLI
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+unzip awscliv2.zip
+sudo ./aws/install
+
+
+aws --version
+
+#Aggiungere repository terraform
+curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo apt-key add -
+sudo apt-add-repository "deb [arch=amd64] https://apt.releases.hashicorp.com $(lsb_release -cs) main"
+
+#Installare Terraform
+sudo apt-get update && sudo apt-get install terraform
+
+Terraform -v
+
+#Installare jva necessario per Apache Spark
+sudo apt-get install default-jdk -y
+
+#Scaricare e installare Spark
+wget https://dlcdn.apache.org/spark/spark-3.5.1/spark-3.5.1-bin-hadoop3.tgz
+tar xvf spark-3.5.1-bin-hadoop3.tgz
+sudo mv spark-3.5.1-bin-hadoop3 /opt/spark
+
+#Configurazione ambiente per Spark
+echo "export SPARK_HOME=/opt/spark" >> ~/.bashrc
+echo "export PATH=$PATH:$SPARK_HOME/bin:$SPARK_HOME/sbin" >> ~/.bashrc
+source ~/.bashrc
+
+spark-shell --version
+
+
+#Creazione account su aws
+
+#Vai su IAM e crea utente IAM con accesso programatico API
+ema
+https://654654533738.signin.aws.amazon.com/console
+<PASSWORD>
+
+#Vai sull'utente creato e genera le chiavi di accesso
+
+#Chiave di accesso
+<ACCESS_KEY_ID>
+
+#Chiave di acesso segreta
+<SECRET_ACCESS_KEY>
+
+#Configurare l'aws CLI
+aws configure
+
+#Creare file configurazione Terraform
+nano datalake.tf
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_s3_bucket" "data_lake" {
+  bucket = "my-data-lake-bucket-<UID>"
+}
+
+resource "aws_s3_bucket_acl" "data_lake_acl" {
+  bucket = aws_s3_bucket.data_lake.bucket
+  acl    = "private"
+}
+
+resource "aws_s3_bucket_versioning" "data_lake_versioning" {
+  bucket = aws_s3_bucket.data_lake.bucket
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+#Questa parte serve per aggiungere il data set all'interno del data lake creato
+
+resource "aws_s3_bucket_object" "example_object" {
+    bucket = aws_s3_bucket.data_lake.bucket
+    key    = "example_key"
+    source = "path/to/local/file"
+}
+
+#Ma può anche essere omessa e aggiunto il file manualmente
+aws s3 cp path/to/local/data.csv s3://my-data-lake-bucket-<unique-identifier>/input/data.csv
+
+aws s3 rm s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/ --recursive
+
+
+#Per creare un identificatore unico
+uuidgen
+cdc94efd-0728-48fe-a28b-7a3897cd0881
+
+
+terraform init
+terraform plan
+terraform validate
+terraform apply
+
+#Alla fine del debug sui vari errori andare su Bucket della regione che si sta utilizzando
+#e controllare che sia stato creato
+
+#Dopo aver caricato i dataset nei formati più appropriati sul bucket aws, passiamo alla parte di analisi
+#con spark
+
+Aggiungi le dipendenze di Hadoop-AWS a Spark:
+
+Quando esegui spark-submit, devi specificare il pacchetto hadoop-aws per consentire a Spark di interagire con S3:
+
+spark-submit --packages org.apache.hadoop:hadoop-aws:3.2.0,com.amazonaws:aws-java-sdk-bundle:1.11.375 data-analysis.py
+
+s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/input/Equine_Death_and_Breakdown_20240721.csv
+
+
+
+
+
+
+
+#Creazione di un database SQL per utleriore analisi dei dati in output dall'analisi con spark
+
+terraform workspace new database
+terraform workspace list
+
+datalake.tf
+
+provider "aws" {
+  alias  = "datalake"
+  region = "us-east-1"
+}
+
+resource "aws_s3_bucket" "data_lake" {
+  provider = aws.datalake
+  bucket   = "my-data-lake-bucket"
+  acl      = "private"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+database.tf
+
+provider "aws" {
+  alias  = "database"
+  region = "us-east-1"
+}
+
+resource "aws_db_instance" "mydb" {
+  provider             = aws.database
+  allocated_storage    = 20
+  max_allocated_storage = 20
+  engine               = "mysql"
+  engine_version       = "8.0"
+  instance_class       = "db.t2.micro"
+  name                 = "mydatabase"
+  username             = "admin"
+  password             = "password"
+  parameter_group_name = "default.mysql8.0"
+  skip_final_snapshot  = true
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+terraform workspace select datalake
+terraform apply -target=aws_s3_bucket.data_lake
+
+terraform workspace select database
+terraform apply -target=aws_db_instance.mydb
+
+#In questo modo facendo terraform destroy si evita di distruggere tutto
+
+
+#Per vedere quali sono le versioni disponibili del db-engine nella region us-east-1
+
+aws rds describe-db-engine-versions --engine mysql --region us-east-1 --query "DBEngineVersions[].EngineVersion"
+
+[
+    "5.7.44",
+    "5.7.44-rds.20240408",
+    "5.7.44-rds.20240529",
+    "8.0.32",
+    "8.0.33",
+    "8.0.34",
+    "8.0.35",
+    "8.0.36",
+    "8.0.37"
+]
+
+
+aws_db_instance.mydb: Creation complete after 3m29s [id=db-UH6UKOX5KL5IKGCVHP6WKU6JJ4]
+
+
+#Per connettersi all'istanza
+
+endpoint terraform-20240804215101217600000001.cpq4soiwcbfk.us-east-1.rds.amazonaws.com
+
+mysql -h your-rds-endpoint -P 3306 -u admin -p
+
+
+#Creato uno script de-loader.py per caricare i dati tramite spark dal datalake al db
+#(è stato necessario installare scaricare il .jar di mysql-connector) 
+
+spark-submit --jars /opt/spark/jars/mysql-connector-java-8.0.xx.jar load_to_mysql.py
+
+spark-submit --jars /opt/spark/jars/mysql-connector-j-8.0.32.jar db-loader.py
+
+wget https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-aws/3.2.2/hadoop-aws-3.2.2.jar -P /opt/spark/jars/
+
+wget https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/1.11.901/aws-java-sdk-bundle-1.11.901.jar -P /opt/spark/jars/
+
+#Facciamo un tentativo di copia in locale e poi sul db (spark sembra non riesca ad accedere al bucket s3)
+
+
+#Dopo varie tentativi la soluzione migliore è stata quella di utilizzare aws Glue per effetturare le analisi
+#dei dataset caricati nel data lake in formato csv. Il flusso è ora il seguente, carichiamo i dati nel data lake,
+#Glue aws tramite un crawler legge lo schema del/dei dataset, poi tramite un Glue Job (si integra con spark/python)
+#faremo le analisi sui nostri dati e infine storeremo le informazioni nel db.
+
+#In tutto questo la parte più complessa è stata quella realtiva alla creazione di un ruolo IAM
+#che avesse i permessi necessari per permettere al crawler e al job di accedere o a S3 o al DB, sicuramente
+#i permessi concessi vanno rivisti e risettati ma sono ora funzionanti
+
+#Questa parte poteva essere svolta con terraform ma ho usato la console per motivi di semplicità
+
+
+
+-------------------------------
+# provider.tf
+provider "aws" {
+  region = "us-east-1"
+}
+
+-------------------------------
+# iam_glue.tf
+resource "aws_iam_role" "glue_service_role" {
+  name = "AWSGlueServiceRole"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "glue.amazonaws.com"
+        }
+        Action = "sts:AssumeRole"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_policy" "glue_policy" {
+  name   = "AWSGluePolicy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:ListBucket",
+          "s3:DeleteObject"
+        ]
+        Resource = [
+          "arn:aws:s3:::my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/*"
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+        ]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "rds-db:connect"
+        ]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "glue:GetDatabase",
+          "glue:GetTable",
+          "glue:CreateTable"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "glue_policy_attachment" {
+  role       = aws_iam_role.glue_service_role.name
+  policy_arn = aws_iam_policy.glue_policy.arn
+}
+
+resource "aws_iam_role_policy_attachment" "cloudwatch_policy_attachment" {
+  role       = aws_iam_role.glue_service_role.name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchLogsFullAccess"
+}
+
+
+-------------------------------
+# s3_bucket.tf
+resource "aws_s3_bucket" "data_lake" {
+  bucket = "my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881"
+  acl    = "private"
+}
+
+resource "aws_s3_bucket_policy" "data_lake_policy" {
+  bucket = aws_s3_bucket.data_lake.bucket
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          AWS = aws_iam_role.glue_service_role.arn
+        }
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:ListBucket"
+        ]
+        Resource = [
+          "${aws_s3_bucket.data_lake.arn}",
+          "${aws_s3_bucket.data_lake.arn}/*"
+        ]
+      }
+    ]
+  })
+  
+
+-------------------------------
+# glue_connection.tf
+resource "aws_glue_connection" "rds_connection" {
+  name = "rds-connection"
+
+  connection_properties = {
+    JDBC_CONNECTION_URL      = "jdbc:mysql://terraform-20240804215101217600000001.cpq4soiwcbfk.us-east-1.rds.amazonaws.com:3306/yourdbname"
+    USERNAME                 = "admin"
+    PASSWORD                 = "yourpassword"
+  }
+
+  physical_connection_requirements {
+    availability_zone = "us-east-1a"
+    security_group_id_list = [aws_security_group.rds_sg.id]
+    subnet_id = "subnet-0bb1c79de3EXAMPLE"
+  }
+}
+
+
+-------------------------------
+# glue_crawler.tf
+resource "aws_glue_crawler" "data_lake_crawler" {
+  name = "data-lake-crawler"
+  role = aws_iam_role.glue_service_role.arn
+
+  database_name = "your_glue_database"
+  s3_target {
+    path = "s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/analysis-results/"
+  }
+
+  schedule = "cron(0 12 * * ? *)" # Runs daily at noon
+}
+
+
+-------------------------------
+# glue_job.tf
+resource "aws_glue_job" "data_processing_job" {
+  name     = "data-processing-job"
+  role     = aws_iam_role.glue_service_role.arn
+  command {
+    name            = "glueetl"
+    python_version  = "3"
+    script_location = "s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/scripts/glue_job_script.py"
+  }
+
+  connections = [aws_glue_connection.rds_connection.name]
+  max_retries = 1
+}
+
+
+
+#Utilizzo di aws Glue per bypassare il problema
+ 
+#Una connessione JDBC è stata creata per consentire ad AWS Glue di connettersi al database RDS, 
+#specificando l'URL JDBC, username, e password del database.
+
+
+jdbc:mysql://<endpoint>:<port>/<database_name>
+
+jdbc:mysql://terraform-20240804215101217600000001.cpq4soiwcbfk.us-east-1.rds.amazonaws.com:3306/
+terraform-20240804215101217600000001
+
+
+aws s3 cp /home/ema/data-lake-project/data-analysis-glue.py s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/script/data-analysis-glue.py
+
+
+my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/input/Equine_Death_and_Breakdown_20240721.csv
+
+
+
+my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881
+
+
+#creazione del gluejob tramite terraform
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_glue_job" "data_analysis_job" {
+  name        = "data-analysis-glue-job"
+  role_arn    = "arn:aws:iam::654654533738:role/AWSGlueS3RDSRole"  # ARN del tuo ruolo IAM esistente
+  command {
+    name            = "glueetl"
+    script_location = "s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/glue-scripts/data-analysis-glue.py"  # Path del tuo script Python nel bucket S3
+    python_version  = "3"
+  }
+  max_capacity   = 2  # Capacità massima del job, regola in base alle tue esigenze
+  glue_version   = "3.0"  # Usa la versione 3.0 di Glue per supporto a Python 3
+  timeout        = 2880  # Timeout del job in minuti
+
+  default_arguments = {
+    "--job-bookmark-option" = "job-bookmark-enable"
+    "--TempDir"             = "s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/tmp/"  # Directory temporanea in S3
+  }
+
+  execution_property {
+    max_concurrent_runs = 1
+  }
+
+  connections = ["Jdbc connection"]  # Nome della tua connessione JDBC esistente
+}
+
+output "glue_job_name" {
+  value = aws_glue_job.data_analysis_job.name
+}
+
+terraform init
+terraform plan -target=aws_glue_job.data_analysis_job
+
+
+aws s3 cp /home/ema/data-lake-project/db-loader.py s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/glue-scripts/db-loader.py
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_glue_job" "db_loader_job" {
+  name        = "db-loader-job"
+  role_arn    = "arn:aws:iam::654654533738:role/AWSGlueS3RDSRole"  # Usa lo stesso ruolo IAM
+  command {
+    name            = "glueetl"
+    script_location = "s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/glue-scripts/db-loader.py"  # Path dello script Python
+    python_version  = "3"
+  }
+  max_capacity   = 2
+  glue_version   = "3.0"
+  timeout        = 2880
+
+  default_arguments = {
+    "--job-bookmark-option" = "job-bookmark-enable"
+    "--TempDir"             = "s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/tmp/"  # Directory temporanea in S3
+  }
+
+  execution_property {
+    max_concurrent_runs = 1
+  }
+
+  connections = ["Jdbc connection"]  # Nome della connessione JDBC
+}
+
+output "glue_job_db_loader" {
+  value = aws_glue_job.db_loader_job.name
+}
+
+
+
+terraform init
+terraform plan -target=aws_glue_job.db_loader_job
+terraform apply -target=aws_glue_job.db_loader_job
+
+
+
+
+mysql-connector-python.zip
+
+aws s3 mkdir s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/extra-py-files
+aws s3 cp /home/ema/data-lake-project/mysql-connector-python.zip s3://my-data-lake-bucket-cdc94efd-0728-48fe-a28b-7a3897cd0881/extra-py-files/mysql-connector-python.zip
+
+
+
+Istanza EC2 per conettersi al DB SQL
+
+IPv4 Pubblico (cambia se riavviata dopo arresto)
+
+cd ~/data-lake-project/istanzeEC2/chiavi
+chmod 400 my-sql-ist.pem
+
+ssh -i /percorso/della/chiave/mia-chiave.pem ec2-user@ec2-xx-xx-xx-xx.compute-1.amazonaws.com
+
+ssh -i ~/data-lake-project/istanzeEC2/chiavi/my-sql-ist.pem ubuntu@<IPv4 Pubblico>
+ssh -i ~/data-lake-project/istanzeEC2/chiavi/my-sql-ist.pem ubuntu@18.207.249.252
+
+Se non si connette al riavvio controllare regole inbound
+
+
+PASSWORD-DB <DB_PASSWORD>
+mysql -h terraform-20240804215101217600000001.cpq4soiwcbfk.us-east-1.rds.amazonaws.com -u admin -p 
+
+
